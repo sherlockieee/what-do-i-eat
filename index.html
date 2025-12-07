@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>What Do I Eat?</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 500px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            color: white;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2.5rem;
+        }
+
+        .card {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+        }
+
+        .card h2 {
+            color: #333;
+            margin-bottom: 16px;
+            font-size: 1.2rem;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 10px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1rem;
+            transition: border-color 0.2s;
+        }
+
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        button {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: transform 0.1s, opacity 0.2s;
+        }
+
+        button:hover {
+            opacity: 0.9;
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-danger {
+            background: #ff4757;
+            color: white;
+            padding: 6px 12px;
+            font-size: 0.85rem;
+        }
+
+        .btn-pick {
+            width: 100%;
+            padding: 16px;
+            font-size: 1.2rem;
+            font-weight: bold;
+        }
+
+        .food-list {
+            list-style: none;
+            margin-top: 16px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .food-list li {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            margin-bottom: 8px;
+        }
+
+        .food-list li:hover {
+            background: #e9ecef;
+        }
+
+        .food-name {
+            cursor: pointer;
+            color: #667eea;
+            flex: 1;
+        }
+
+        .food-name:hover {
+            text-decoration: underline;
+        }
+
+        .result {
+            text-align: center;
+            padding: 30px;
+        }
+
+        .result-food {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #667eea;
+            margin-top: 10px;
+            animation: pop 0.3s ease-out;
+            cursor: pointer;
+        }
+
+        .result-food:hover {
+            text-decoration: underline;
+        }
+
+        @keyframes pop {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .empty-state {
+            text-align: center;
+            color: #999;
+            padding: 20px;
+        }
+
+        .history {
+            margin-top: 16px;
+        }
+
+        .history-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 12px;
+            background: #f8f9fa;
+            border-radius: 6px;
+            margin-bottom: 6px;
+            font-size: 0.9rem;
+        }
+
+        .history-date {
+            color: #666;
+        }
+
+        .history-food {
+            font-weight: 500;
+            color: #667eea;
+            cursor: pointer;
+        }
+
+        .history-food:hover {
+            text-decoration: underline;
+        }
+
+        .btn-clear {
+            background: #e0e0e0;
+            color: #666;
+            font-size: 0.85rem;
+            padding: 8px 16px;
+            margin-top: 10px;
+        }
+
+        /* Modal styles */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.7);
+            animation: fadeIn 0.2s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .modal-content {
+            background-color: white;
+            margin: 5% auto;
+            padding: 0;
+            border-radius: 16px;
+            width: 90%;
+            max-width: 500px;
+            max-height: 85vh;
+            overflow: hidden;
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from { transform: translateY(-50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .modal-image {
+            width: 100%;
+            height: 250px;
+            object-fit: cover;
+            background: #f0f0f0;
+        }
+
+        .modal-body {
+            padding: 24px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .modal-title {
+            font-size: 1.5rem;
+            color: #333;
+            margin-bottom: 16px;
+        }
+
+        .modal-section {
+            margin-bottom: 16px;
+        }
+
+        .modal-section h4 {
+            color: #667eea;
+            margin-bottom: 8px;
+            font-size: 1rem;
+        }
+
+        .ingredient-list {
+            list-style: none;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .ingredient-list li {
+            background: #f0f4ff;
+            color: #667eea;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+        }
+
+        .close-btn {
+            position: absolute;
+            right: 15px;
+            top: 10px;
+            font-size: 28px;
+            font-weight: bold;
+            color: white;
+            background: rgba(0,0,0,0.5);
+            border: none;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .close-btn:hover {
+            background: rgba(0,0,0,0.7);
+        }
+
+        .modal-header {
+            position: relative;
+        }
+
+        .hint {
+            font-size: 0.8rem;
+            color: #999;
+            margin-top: 8px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>What Do I Eat?</h1>
+
+        <!-- Pick Today's Food -->
+        <div class="card">
+            <h2>Today's Pick</h2>
+            <div class="result">
+                <div id="resultText">Click the button to find out!</div>
+                <div id="resultFood" class="result-food" onclick="showCurrentPick()"></div>
+            </div>
+            <button class="btn-primary btn-pick" onclick="pickFood()">Pick Random Food</button>
+            <p class="hint">Click on any food name to see image & ingredients</p>
+        </div>
+
+        <!-- Add Foods -->
+        <div class="card">
+            <h2>Your Foods</h2>
+            <div class="input-group">
+                <input type="text" id="foodInput" placeholder="Enter a food..." onkeypress="handleKeyPress(event)">
+                <button class="btn-primary" onclick="addFood()">Add</button>
+            </div>
+            <ul id="foodList" class="food-list"></ul>
+        </div>
+
+        <!-- History -->
+        <div class="card">
+            <h2>Recent Picks</h2>
+            <div id="history" class="history"></div>
+            <button class="btn-clear" onclick="clearHistory()">Clear History</button>
+        </div>
+    </div>
+
+    <!-- Modal for food details -->
+    <div id="foodModal" class="modal" onclick="closeModal(event)">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <img id="modalImage" class="modal-image" src="" alt="Food image">
+                <button class="close-btn" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <h3 id="modalTitle" class="modal-title"></h3>
+                <div class="modal-section">
+                    <h4>Ingredients</h4>
+                    <ul id="modalIngredients" class="ingredient-list"></ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Food database with images and ingredients (all vegan)
+        const foodDatabase = {
+            "Asian cabbage edamame salad": {
+                image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=600",
+                ingredients: ["Napa cabbage", "Edamame", "Carrots", "Red cabbage", "Green onions", "Sesame seeds", "Rice vinegar", "Sesame oil", "Soy sauce", "Ginger"]
+            },
+            "Peanut noodle with banh trang": {
+                image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600",
+                ingredients: ["Rice noodles", "Banh trang (rice paper)", "Peanut butter", "Soy sauce", "Lime", "Garlic", "Chili", "Cucumber", "Carrots", "Fresh herbs"]
+            },
+            "Tacos with tofu scramble / mushroom tomato mix": {
+                image: "https://images.unsplash.com/photo-1565299585323-38d6b0865b47?w=600",
+                ingredients: ["Corn tortillas", "Firm tofu", "Mushrooms", "Tomatoes", "Onion", "Turmeric", "Cumin", "Black beans", "Avocado", "Cilantro", "Lime"]
+            },
+            "Red lentil curry": {
+                image: "https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=600",
+                ingredients: ["Red lentils", "Coconut milk", "Onion", "Garlic", "Ginger", "Tomatoes", "Curry powder", "Turmeric", "Cumin", "Spinach", "Rice"]
+            },
+            "Thai curry": {
+                image: "https://images.unsplash.com/photo-1455619452474-d2be8b1e70cd?w=600",
+                ingredients: ["Coconut milk", "Thai curry paste", "Tofu", "Bell peppers", "Bamboo shoots", "Thai basil", "Lime leaves", "Lemongrass", "Rice", "Thai eggplant"]
+            },
+            "Korean kimchi jigae": {
+                image: "https://images.unsplash.com/photo-1498654896293-37aacf113fd9?w=600",
+                ingredients: ["Vegan kimchi", "Silken tofu", "Gochugaru", "Vegetable broth", "Sesame oil", "Garlic", "Green onions", "Mushrooms", "Zucchini", "Rice"]
+            },
+            "Japanese miso soup": {
+                image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=600",
+                ingredients: ["White miso paste", "Silken tofu", "Wakame seaweed", "Kombu", "Green onions", "Shiitake mushrooms", "Dashi (kombu-based)"]
+            },
+            "Braised tofu + rice": {
+                image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600",
+                ingredients: ["Firm tofu", "Soy sauce", "Ginger", "Garlic", "Star anise", "Shaoxing wine", "Sugar", "Sesame oil", "Green onions", "Jasmine rice"]
+            },
+            "Stir fry noodles mala xiao guo": {
+                image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600",
+                ingredients: ["Wide rice noodles", "Sichuan peppercorns", "Dried chilies", "Doubanjiang", "Tofu", "Bok choy", "Mushrooms", "Garlic", "Ginger", "Sesame oil"]
+            },
+            "Mapo tofu": {
+                image: "https://images.unsplash.com/photo-1582452932307-f2f2e8096e57?w=600",
+                ingredients: ["Silken tofu", "Doubanjiang", "Sichuan peppercorns", "Fermented black beans", "Garlic", "Ginger", "Soy sauce", "Mushrooms (as meat sub)", "Green onions", "Rice"]
+            },
+            "Pasta with tomato sauce + vegan meatballs": {
+                image: "https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?w=600",
+                ingredients: ["Pasta", "Crushed tomatoes", "Vegan meatballs", "Garlic", "Onion", "Olive oil", "Basil", "Oregano", "Nutritional yeast", "Red pepper flakes"]
+            },
+            "Pasta with tofu + nutritional yeast sauce + miso paste / sun-dried tomato": {
+                image: "https://images.unsplash.com/photo-1473093295043-cdd812d0e601?w=600",
+                ingredients: ["Pasta", "Silken tofu", "Nutritional yeast", "White miso paste", "Sun-dried tomatoes", "Garlic", "Lemon juice", "Olive oil", "Black pepper", "Fresh basil"]
+            },
+            "Congee": {
+                image: "https://images.unsplash.com/photo-1511910849309-0dffb8785146?w=600",
+                ingredients: ["Jasmine rice", "Vegetable broth", "Ginger", "Tofu", "Shiitake mushrooms", "Green onions", "Soy sauce", "Sesame oil", "Fried shallots", "Century egg (vegan version)"]
+            },
+            "Tempeh stir fry (miso gochujang / gochujang butter / teriyaki / miso soy / peanut sauce)": {
+                image: "https://images.unsplash.com/photo-1543339308-43e59d6b73a6?w=600",
+                ingredients: ["Tempeh", "Gochujang", "Miso paste", "Vegan butter", "Soy sauce", "Mirin", "Peanut butter", "Garlic", "Ginger", "Vegetables", "Rice"]
+            },
+            "Indonesian Tempeh trek (green bean + tempeh stir fry)": {
+                image: "https://images.unsplash.com/photo-1512058564366-18510be2db19?w=600",
+                ingredients: ["Tempeh", "Green beans", "Shallots", "Garlic", "Galangal", "Kecap manis", "Chili", "Lime leaves", "Coconut oil", "Palm sugar"]
+            },
+            "Sushi tiny rolls": {
+                image: "https://images.unsplash.com/photo-1579584425555-c3ce17fd4351?w=600",
+                ingredients: ["Sushi rice", "Nori sheets", "Rice vinegar", "Avocado", "Cucumber", "Carrots", "Marinated tofu", "Pickled radish", "Sesame seeds", "Soy sauce", "Wasabi"]
+            },
+            "Vegan banh cuon": {
+                image: "https://images.unsplash.com/photo-1529563021893-cc83c992d75d?w=600",
+                ingredients: ["Rice flour", "Tapioca starch", "Wood ear mushrooms", "Shiitake mushrooms", "Shallots", "Fried tofu", "Bean sprouts", "Nuoc cham (vegan)", "Fresh herbs", "Fried shallots"]
+            },
+            "Poke bowl (edamame + carrot + cucumber + protein + rice + avocado)": {
+                image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600",
+                ingredients: ["Sushi rice", "Marinated tofu", "Edamame", "Carrots", "Cucumber", "Avocado", "Seaweed salad", "Pickled ginger", "Sesame seeds", "Soy sauce", "Sriracha mayo (vegan)"]
+            },
+            "Summer roll": {
+                image: "https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=600",
+                ingredients: ["Rice paper", "Rice vermicelli", "Tofu", "Lettuce", "Mint", "Thai basil", "Carrots", "Cucumber", "Peanut dipping sauce", "Hoisin sauce"]
+            },
+            "Tofu tomato": {
+                image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600",
+                ingredients: ["Firm tofu", "Tomatoes", "Scallions", "Garlic", "Turmeric", "Fish sauce (vegan)", "Sugar", "Black pepper", "Vegetable oil", "Rice"]
+            },
+            "Canh chua": {
+                image: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=600",
+                ingredients: ["Tamarind paste", "Tomatoes", "Pineapple", "Okra", "Bean sprouts", "Tofu", "Taro stem", "Vietnamese herbs", "Rice paddy herb", "Vegetable broth"]
+            },
+            "Bun chay": {
+                image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600",
+                ingredients: ["Rice vermicelli", "Lemongrass tofu", "Fresh herbs", "Lettuce", "Cucumber", "Pickled carrots", "Bean sprouts", "Fried shallots", "Peanuts", "Nuoc cham (vegan)"]
+            },
+            "Bibimbap": {
+                image: "https://images.unsplash.com/photo-1553163147-622ab57be1c7?w=600",
+                ingredients: ["Rice", "Gochujang", "Sesame oil", "Spinach", "Bean sprouts", "Carrots", "Zucchini", "Shiitake mushrooms", "Marinated tofu", "Kimchi", "Sesame seeds"]
+            },
+            "Laksa": {
+                image: "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?w=600",
+                ingredients: ["Laksa paste", "Coconut milk", "Rice noodles", "Tofu puffs", "Bean sprouts", "Laksa leaves", "Lime", "Chili", "Fried shallots", "Vegetable broth"]
+            },
+            "Udon stir fry": {
+                image: "https://images.unsplash.com/photo-1552611052-33e04de081de?w=600",
+                ingredients: ["Udon noodles", "Soy sauce", "Mirin", "Sesame oil", "Cabbage", "Carrots", "Mushrooms", "Tofu", "Green onions", "Ginger", "Garlic"]
+            },
+            "Bibim-soba": {
+                image: "https://images.unsplash.com/photo-1519984388953-d2406bc725e1?w=600",
+                ingredients: ["Soba noodles", "Gochujang", "Sesame oil", "Rice vinegar", "Cucumber", "Kimchi", "Nori", "Sesame seeds", "Green onions", "Tofu"]
+            },
+            "Japanese curry": {
+                image: "https://images.unsplash.com/photo-1574484284002-952d92456975?w=600",
+                ingredients: ["Japanese curry roux (vegan)", "Potatoes", "Carrots", "Onion", "Tofu katsu", "Rice", "Pickled ginger", "Apple", "Vegetable broth", "Soy sauce"]
+            }
+        };
+
+        // Get food names from database
+        const defaultFoods = Object.keys(foodDatabase);
+
+        // Load data from localStorage, use defaults if empty
+        let foods = JSON.parse(localStorage.getItem('foods')) || defaultFoods;
+        let history = JSON.parse(localStorage.getItem('pickHistory')) || [];
+        let currentPick = null;
+
+        // Save defaults to localStorage if first time
+        if (!localStorage.getItem('foods')) {
+            localStorage.setItem('foods', JSON.stringify(foods));
+        }
+
+        // Initialize the app
+        function init() {
+            renderFoodList();
+            renderHistory();
+        }
+
+        // Add a new food to the list
+        function addFood() {
+            const input = document.getElementById('foodInput');
+            const food = input.value.trim();
+
+            if (food && !foods.includes(food)) {
+                foods.push(food);
+                localStorage.setItem('foods', JSON.stringify(foods));
+                input.value = '';
+                renderFoodList();
+            }
+        }
+
+        // Handle Enter key in input
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                addFood();
+            }
+        }
+
+        // Remove a food from the list
+        function removeFood(index) {
+            foods.splice(index, 1);
+            localStorage.setItem('foods', JSON.stringify(foods));
+            renderFoodList();
+        }
+
+        // Render the food list
+        function renderFoodList() {
+            const list = document.getElementById('foodList');
+
+            if (foods.length === 0) {
+                list.innerHTML = '<div class="empty-state">No foods added yet</div>';
+                return;
+            }
+
+            list.innerHTML = foods.map((food, index) => `
+                <li>
+                    <span class="food-name" onclick="showFoodDetails('${food.replace(/'/g, "\\'")}')">${food}</span>
+                    <button class="btn-danger" onclick="removeFood(${index})">Remove</button>
+                </li>
+            `).join('');
+        }
+
+        // Pick a random food
+        function pickFood() {
+            const resultText = document.getElementById('resultText');
+            const resultFood = document.getElementById('resultFood');
+
+            if (foods.length === 0) {
+                resultText.textContent = 'Add some foods first!';
+                resultFood.textContent = '';
+                return;
+            }
+
+            const randomIndex = Math.floor(Math.random() * foods.length);
+            const picked = foods[randomIndex];
+            currentPick = picked;
+
+            resultText.textContent = "Today you should eat:";
+            resultFood.textContent = picked;
+            resultFood.style.animation = 'none';
+            setTimeout(() => resultFood.style.animation = 'pop 0.3s ease-out', 10);
+
+            // Add to history
+            const today = new Date().toLocaleDateString('en-US', {
+                weekday: 'short',
+                month: 'short',
+                day: 'numeric'
+            });
+
+            history.unshift({ date: today, food: picked });
+            if (history.length > 7) history.pop();
+            localStorage.setItem('pickHistory', JSON.stringify(history));
+            renderHistory();
+        }
+
+        // Show current pick details
+        function showCurrentPick() {
+            if (currentPick) {
+                showFoodDetails(currentPick);
+            }
+        }
+
+        // Show food details modal
+        function showFoodDetails(foodName) {
+            const modal = document.getElementById('foodModal');
+            const modalImage = document.getElementById('modalImage');
+            const modalTitle = document.getElementById('modalTitle');
+            const modalIngredients = document.getElementById('modalIngredients');
+
+            const foodData = foodDatabase[foodName];
+
+            modalTitle.textContent = foodName;
+
+            if (foodData) {
+                modalImage.src = foodData.image;
+                modalImage.alt = foodName;
+                modalIngredients.innerHTML = foodData.ingredients
+                    .map(ing => `<li>${ing}</li>`)
+                    .join('');
+            } else {
+                // For custom added foods without data
+                modalImage.src = `https://source.unsplash.com/600x400/?${encodeURIComponent(foodName)},food`;
+                modalImage.alt = foodName;
+                modalIngredients.innerHTML = '<li>Custom food - no ingredients listed</li>';
+            }
+
+            modal.style.display = 'block';
+            document.body.style.overflow = 'hidden';
+        }
+
+        // Close modal
+        function closeModal(event) {
+            if (!event || event.target.id === 'foodModal' || event.target.classList.contains('close-btn')) {
+                document.getElementById('foodModal').style.display = 'none';
+                document.body.style.overflow = 'auto';
+            }
+        }
+
+        // Close modal on Escape key
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'Escape') {
+                closeModal();
+            }
+        });
+
+        // Render pick history
+        function renderHistory() {
+            const historyDiv = document.getElementById('history');
+
+            if (history.length === 0) {
+                historyDiv.innerHTML = '<div class="empty-state">No picks yet</div>';
+                return;
+            }
+
+            historyDiv.innerHTML = history.map(item => `
+                <div class="history-item">
+                    <span class="history-date">${item.date}</span>
+                    <span class="history-food" onclick="showFoodDetails('${item.food.replace(/'/g, "\\'")}')">${item.food}</span>
+                </div>
+            `).join('');
+        }
+
+        // Clear history
+        function clearHistory() {
+            history = [];
+            localStorage.setItem('pickHistory', JSON.stringify(history));
+            renderHistory();
+        }
+
+        // Initialize on load
+        init();
+    </script>
+</body>
+</html>
