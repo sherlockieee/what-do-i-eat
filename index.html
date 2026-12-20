@@ -409,6 +409,96 @@
             margin-top: 4px;
         }
 
+        .url-input-row {
+            display: flex;
+            gap: 8px;
+            align-items: stretch;
+        }
+
+        .url-input-row input {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .btn-extract {
+            background: #f0f4ff;
+            color: #667eea;
+            border: 2px solid #d7e0ff;
+            font-weight: 600;
+            font-size: 0.9rem;
+            padding: 0 14px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .btn-extract:hover:not(:disabled) {
+            background: #e3ebff;
+            opacity: 1;
+        }
+
+        .btn-extract:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .extract-status {
+            font-size: 0.82rem;
+            margin-top: 6px;
+            min-height: 1.2em;
+            display: none;
+            align-items: center;
+            gap: 6px;
+            line-height: 1.35;
+        }
+
+        .extract-status.visible {
+            display: flex;
+        }
+
+        .extract-status.loading {
+            color: #667eea;
+        }
+
+        .extract-status.success {
+            color: #2e7d32;
+        }
+
+        .extract-status.error {
+            color: #c62828;
+        }
+
+        .extract-status.info {
+            color: #666;
+        }
+
+        .spinner {
+            width: 13px;
+            height: 13px;
+            border: 2px solid #d7e0ff;
+            border-top-color: #667eea;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+            flex-shrink: 0;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .image-preview {
+            display: none;
+            margin-top: 8px;
+            width: 100%;
+            max-height: 150px;
+            object-fit: cover;
+            border-radius: 8px;
+            background: #f0f0f0;
+        }
+
+        .image-preview.visible {
+            display: block;
+        }
+
         .modal-actions {
             display: flex;
             gap: 10px;
@@ -475,30 +565,36 @@
                 <input type="hidden" id="editIndex" value="-1">
 
                 <div class="form-group">
+                    <label for="foodRecipeLink">Recipe / Video URL</label>
+                    <div class="url-input-row">
+                        <input type="text" inputmode="url" id="foodRecipeLink" placeholder="Paste a recipe, YouTube, Instagram, or TikTok URL...">
+                        <button type="button" id="extractUrlBtn" class="btn-extract" onclick="triggerManualExtract()">Auto-fill</button>
+                    </div>
+                    <div id="extractStatus" class="extract-status" aria-live="polite"></div>
+                    <p class="hint">Paste a link to automatically extract name, image, ingredients &amp; recipe</p>
+                </div>
+
+                <div class="form-group">
                     <label for="foodName">Name *</label>
                     <input type="text" id="foodName" required placeholder="e.g., Vegan Pad Thai">
                 </div>
 
                 <div class="form-group">
                     <label for="formFoodImage">Image URL</label>
-                    <input type="url" id="formFoodImage" placeholder="https://...">
+                    <input type="url" id="formFoodImage" placeholder="https://..." oninput="updateImagePreview(this.value)">
+                    <img id="imagePreview" class="image-preview" alt="Food preview">
                     <p class="hint">Leave empty for a random food image</p>
                 </div>
 
                 <div class="form-group">
                     <label for="foodIngredients">Ingredients</label>
                     <textarea id="foodIngredients" placeholder="Rice noodles, Tofu, Bean sprouts, Peanuts..."></textarea>
-                    <p class="hint">Separate ingredients with commas</p>
+                    <p class="hint">Separate ingredients with commas or new lines</p>
                 </div>
 
                 <div class="form-group">
                     <label for="foodRecipe">Recipe / Notes</label>
                     <textarea id="foodRecipe" rows="4" placeholder="Optional cooking instructions or notes..."></textarea>
-                </div>
-
-                <div class="form-group">
-                    <label for="foodRecipeLink">Recipe Link</label>
-                    <input type="url" id="foodRecipeLink" placeholder="https://...">
                 </div>
 
                 <div class="modal-actions">
@@ -661,10 +757,61 @@
         // Track currently displayed food
         let currentFood = null;
 
+        // URL extraction state for the add/edit modal
+        let extractAbortController = null;
+        let extractRequestId = 0;
+        let lastExtractedUrl = '';
+        let autoExtractTimer = null;
+        const userEditedFields = new Set();
+
         // Initialize the app
         function init() {
+            setupModalExtractionListeners();
             renderFoodList();
             handleShareParams();
+        }
+
+        // Wire up automatic URL extraction and manual-edit tracking in the modal
+        function setupModalExtractionListeners() {
+            const urlInput = document.getElementById('foodRecipeLink');
+
+            ['foodName', 'formFoodImage', 'foodIngredients', 'foodRecipe'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener('input', () => {
+                    if (el.value.trim()) {
+                        userEditedFields.add(id);
+                    } else {
+                        userEditedFields.delete(id);
+                    }
+                });
+            });
+
+            urlInput.addEventListener('paste', () => {
+                clearTimeout(autoExtractTimer);
+                setTimeout(() => {
+                    const normalized = normalizeUrl(urlInput.value);
+                    if (normalized && normalized !== lastExtractedUrl) {
+                        extractFromUrl(normalized, { manual: false });
+                    }
+                }, 0);
+            });
+
+            urlInput.addEventListener('input', () => {
+                clearTimeout(autoExtractTimer);
+                const raw = urlInput.value.trim();
+                if (!raw) {
+                    lastExtractedUrl = '';
+                    setExtractStatus('', '');
+                    return;
+                }
+                autoExtractTimer = setTimeout(() => {
+                    const normalized = normalizeUrl(urlInput.value);
+                    if (normalized && normalized !== lastExtractedUrl) {
+                        extractFromUrl(normalized, { manual: false });
+                    }
+                }, 700);
+            });
         }
 
         // Open the add modal pre-filled from share-sheet params (?add=<url>&caption=<text>)
@@ -677,8 +824,866 @@
             history.replaceState(null, '', location.pathname);
             openAddModal();
             document.getElementById('foodRecipeLink').value = sharedLink;
-            document.getElementById('foodRecipe').value = sharedCaption;
+            if (sharedCaption) {
+                document.getElementById('foodRecipe').value = sharedCaption;
+                userEditedFields.add('foodRecipe');
+            }
             document.getElementById('foodName').focus();
+
+            const normalized = normalizeUrl(sharedLink);
+            if (normalized) {
+                extractFromUrl(normalized, { manual: false });
+            }
+        }
+
+        // Normalize a user-entered URL, returning an http(s) URL string or null
+        function normalizeUrl(raw) {
+            if (!raw || typeof raw !== 'string') return null;
+            let trimmed = raw.trim();
+            if (!trimmed) return null;
+
+            // Only auto-prepend https:// if it looks like a domain (contains a dot, no spaces)
+            if (!/^https?:\/\//i.test(trimmed)) {
+                if (/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(trimmed)) {
+                    trimmed = 'https://' + trimmed;
+                } else {
+                    return null;
+                }
+            }
+
+            try {
+                const parsed = new URL(trimmed);
+                if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+                if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+                return parsed.href;
+            } catch {
+                return null;
+            }
+        }
+
+        // Show or hide the image preview inside the add/edit modal
+        function updateImagePreview(url) {
+            const preview = document.getElementById('imagePreview');
+            const normalized = normalizeUrl(url);
+            if (!normalized) {
+                preview.classList.remove('visible');
+                preview.removeAttribute('src');
+                return;
+            }
+            preview.onload = () => preview.classList.add('visible');
+            preview.onerror = () => preview.classList.remove('visible');
+            preview.src = normalized;
+        }
+
+        // Update the extraction status banner below the URL input
+        function setExtractStatus(type, message) {
+            const el = document.getElementById('extractStatus');
+            if (!el) return;
+            el.className = 'extract-status';
+            el.textContent = '';
+
+            if (!message) return;
+
+            el.classList.add('visible', type || 'info');
+            if (type === 'loading') {
+                const spinner = document.createElement('span');
+                spinner.className = 'spinner';
+                el.appendChild(spinner);
+            }
+            const span = document.createElement('span');
+            span.textContent = message;
+            el.appendChild(span);
+        }
+
+        // Trigger extraction manually via the Auto-fill button
+        function triggerManualExtract() {
+            const urlInput = document.getElementById('foodRecipeLink');
+            const normalized = normalizeUrl(urlInput.value);
+            if (!normalized) {
+                setExtractStatus('error', 'Please enter a valid http(s) URL first.');
+                urlInput.focus();
+                return;
+            }
+            extractFromUrl(normalized, { manual: true });
+        }
+
+        // Cancel any in-flight URL extraction
+        function abortPendingExtraction() {
+            clearTimeout(autoExtractTimer);
+            if (extractAbortController) {
+                extractAbortController.abort();
+                extractAbortController = null;
+            }
+            extractRequestId++;
+            const btn = document.getElementById('extractUrlBtn');
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = 'Auto-fill';
+            }
+        }
+
+        // Fetch wrapper supporting both a timeout and an outer AbortSignal
+        async function fetchWithTimeout(url, options, timeoutMs, parentSignal) {
+            const controller = new AbortController();
+            const onParentAbort = () => controller.abort();
+            if (parentSignal) {
+                if (parentSignal.aborted) {
+                    controller.abort();
+                } else {
+                    parentSignal.addEventListener('abort', onParentAbort, { once: true });
+                }
+            }
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                return await fetch(url, { ...options, signal: controller.signal });
+            } finally {
+                clearTimeout(timer);
+                if (parentSignal) {
+                    parentSignal.removeEventListener('abort', onParentAbort);
+                }
+            }
+        }
+
+        // Decode HTML entities safely using a detached textarea
+        const _entityDecoder = document.createElement('textarea');
+        function decodeHtmlEntities(str) {
+            if (!str || typeof str !== 'string') return '';
+            _entityDecoder.innerHTML = str;
+            return _entityDecoder.value;
+        }
+
+        // Strip HTML tags (if present) and normalize whitespace
+        function cleanText(str) {
+            if (!str || typeof str !== 'string') return '';
+            let text = str;
+            if (text.includes('<') && text.includes('>')) {
+                try {
+                    const doc = new DOMParser().parseFromString(text, 'text/html');
+                    text = doc.body ? (doc.body.textContent || '') : text;
+                } catch {
+                    // fall back to decoded string
+                }
+            }
+            text = decodeHtmlEntities(text);
+            return text.replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        }
+
+        // Resolve a potentially relative image URL against the page base URL
+        function resolveHttpUrl(candidate, baseUrl) {
+            if (!candidate || typeof candidate !== 'string') return '';
+            const trimmed = candidate.trim();
+            if (!trimmed || trimmed.startsWith('data:')) return '';
+            try {
+                const resolved = new URL(trimmed, baseUrl);
+                if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+                    return resolved.href;
+                }
+            } catch {
+                return '';
+            }
+            return '';
+        }
+
+        // Detect generic error / login-wall / bot-check titles that shouldn't be used as a food name
+        function isUselessTitle(title) {
+            if (!title) return true;
+            const lower = title.trim().toLowerCase();
+            if (lower.length < 2) return true;
+            const blocked = [
+                'just a moment',
+                'attention required',
+                'access denied',
+                '403 forbidden',
+                '404 not found',
+                'page not found',
+                'robot or human',
+                'verify you are human',
+                'instagram',
+                'log in',
+                'login',
+                'sign in',
+                'sign up',
+                'log in • instagram',
+                'login • instagram',
+                'facebook',
+                'log in or sign up',
+                'tiktok - make your day',
+                'youtube',
+                'error',
+                'blocked'
+            ];
+            return blocked.some(b => lower === b || lower.startsWith(b + ' |') || lower.startsWith(b + ' -') || lower.startsWith(b + ' •') || lower.startsWith(b + '...'));
+        }
+
+        // Clean generic page titles by removing trailing " | Site Name" or " - Site Name"
+        function cleanPageTitle(rawTitle) {
+            let title = cleanText(rawTitle).replace(/\s+/g, ' ');
+            if (!title || isUselessTitle(title)) return '';
+            // Strip common trailing site suffixes when the prefix is meaningful
+            const separators = [' | ', ' • ', ' — ', ' – ', ' - '];
+            for (const sep of separators) {
+                const idx = title.lastIndexOf(sep);
+                if (idx >= 4) {
+                    const prefix = title.slice(0, idx).trim();
+                    const suffix = title.slice(idx + sep.length).trim();
+                    if (prefix.length >= 4 && suffix.length <= 45) {
+                        title = prefix;
+                        break;
+                    }
+                }
+            }
+            return isUselessTitle(title) ? '' : title;
+        }
+
+        // Clean social media captions (Instagram / TikTok / Facebook) into a short name + full caption
+        function splitSocialCaption(rawTitle, rawDescription) {
+            let caption = '';
+            let titleText = cleanText(rawTitle);
+            const descText = cleanText(rawDescription);
+
+            // Instagram/FB OG title pattern: `Creator on Instagram: "Actual caption..."`
+            const igQuoteMatch = titleText.match(/on (?:Instagram|Facebook):\s*["“]([\s\S]+)["”]$/i);
+            if (igQuoteMatch) {
+                caption = igQuoteMatch[1].trim();
+            } else if (/^[\d.,KMB]+\s+likes?/i.test(titleText)) {
+                const colonQuote = titleText.match(/:\s*["“]([\s\S]+)["”]$/);
+                if (colonQuote) caption = colonQuote[1].trim();
+            }
+
+            if (!caption && descText && descText.length > titleText.length) {
+                const descQuote = descText.match(/:\s*["“]([\s\S]+)["”]$/);
+                caption = descQuote ? descQuote[1].trim() : descText;
+            }
+            if (!caption) {
+                caption = titleText;
+            }
+
+            if (!caption || isUselessTitle(caption)) {
+                return { name: '', caption: '' };
+            }
+
+            // Build a concise food name from the first meaningful line/sentence without hashtags
+            const lines = caption.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            let candidate = (lines[0] || caption)
+                .replace(/#[A-Za-z0-9_]+/g, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+
+            if (!candidate && lines.length > 1) {
+                candidate = lines[1].replace(/#[A-Za-z0-9_]+/g, '').replace(/\s+/g, ' ').trim();
+            }
+
+            if (candidate.length > 85) {
+                const sentenceMatch = candidate.match(/^(.{15,85}?)[.!?](?:\s|$)/);
+                if (sentenceMatch) {
+                    candidate = sentenceMatch[1].trim();
+                } else {
+                    candidate = candidate.slice(0, 82).replace(/\s+\S*$/, '').trim() + '…';
+                }
+            }
+
+            const keepCaption = caption.length > candidate.length + 10 ? caption : '';
+            return {
+                name: isUselessTitle(candidate) ? '' : candidate,
+                caption: keepCaption
+            };
+        }
+
+        // Check if a JSON-LD node has @type Recipe
+        function isRecipeType(typeVal) {
+            if (!typeVal) return false;
+            const list = Array.isArray(typeVal) ? typeVal : [typeVal];
+            return list.some(t => typeof t === 'string' && /(^|[:/#])recipe$/i.test(t.trim()));
+        }
+
+        // Build an @id lookup map across all parsed JSON-LD nodes (for Yoast/WP @id references)
+        function indexJsonLdById(node, idMap) {
+            if (!node || typeof node !== 'object') return;
+            if (Array.isArray(node)) {
+                node.forEach(item => indexJsonLdById(item, idMap));
+                return;
+            }
+            if (typeof node['@id'] === 'string' && (node.url || node.contentUrl || node.name)) {
+                idMap.set(node['@id'], node);
+            }
+            Object.values(node).forEach(val => {
+                if (val && typeof val === 'object') indexJsonLdById(val, idMap);
+            });
+        }
+
+        // Recursively locate a Schema.org Recipe object in a JSON-LD tree
+        function findRecipeInJsonLd(node) {
+            if (!node || typeof node !== 'object') return null;
+            if (Array.isArray(node)) {
+                for (const item of node) {
+                    const found = findRecipeInJsonLd(item);
+                    if (found) return found;
+                }
+                return null;
+            }
+            if (isRecipeType(node['@type'])) return node;
+            if (node['@graph']) {
+                const found = findRecipeInJsonLd(node['@graph']);
+                if (found) return found;
+            }
+            if (node.mainEntity) {
+                const found = findRecipeInJsonLd(node.mainEntity);
+                if (found) return found;
+            }
+            return null;
+        }
+
+        // Extract the best image URL from a Schema.org image property
+        function extractSchemaImage(imageField, baseUrl, idMap) {
+            if (!imageField) return '';
+            if (typeof imageField === 'string') {
+                return resolveHttpUrl(imageField, baseUrl);
+            }
+            if (Array.isArray(imageField)) {
+                // Prefer ImageObjects with explicit URLs or the first valid URL
+                let bestUrl = '';
+                let bestWidth = -1;
+                for (const item of imageField) {
+                    const candidate = extractSchemaImage(item, baseUrl, idMap);
+                    if (!candidate) continue;
+                    const width = (item && typeof item === 'object' && Number(item.width)) ? Number(item.width) : 0;
+                    if (!bestUrl || width > bestWidth) {
+                        bestUrl = candidate;
+                        bestWidth = width;
+                    }
+                }
+                return bestUrl;
+            }
+            if (typeof imageField === 'object') {
+                const direct = imageField.url || imageField.contentUrl;
+                if (typeof direct === 'string') {
+                    return resolveHttpUrl(direct, baseUrl);
+                }
+                if (Array.isArray(direct)) {
+                    return extractSchemaImage(direct, baseUrl, idMap);
+                }
+                if (typeof imageField['@id'] === 'string') {
+                    const referenced = idMap && idMap.get(imageField['@id']);
+                    if (referenced && referenced !== imageField) {
+                        const resolvedRef = extractSchemaImage(referenced, baseUrl, idMap);
+                        if (resolvedRef) return resolvedRef;
+                    }
+                    if (!imageField['@id'].includes('#')) {
+                        return resolveHttpUrl(imageField['@id'], baseUrl);
+                    }
+                }
+            }
+            return '';
+        }
+
+        // Format Schema.org recipeInstructions into clean readable steps
+        function extractSchemaInstructions(instructionsField) {
+            if (!instructionsField) return '';
+            if (typeof instructionsField === 'string') {
+                return cleanText(instructionsField);
+            }
+
+            const items = Array.isArray(instructionsField) ? instructionsField : [instructionsField];
+            const blocks = [];
+            let stepNumber = 1;
+
+            for (const item of items) {
+                if (typeof item === 'string') {
+                    const text = cleanText(item);
+                    if (text) blocks.push(`${stepNumber++}. ${text}`);
+                } else if (item && typeof item === 'object') {
+                    const typeStr = Array.isArray(item['@type']) ? item['@type'].join(' ') : String(item['@type'] || '');
+                    if (/HowToSection/i.test(typeStr) || Array.isArray(item.itemListElement)) {
+                        const sectionName = cleanText(item.name || '');
+                        const subSteps = [];
+                        const elements = Array.isArray(item.itemListElement)
+                            ? item.itemListElement
+                            : (item.itemListElement ? [item.itemListElement] : []);
+                        elements.forEach((sub, idx) => {
+                            const txt = typeof sub === 'string'
+                                ? cleanText(sub)
+                                : cleanText(sub?.text || sub?.name || '');
+                            if (txt) subSteps.push(`${idx + 1}. ${txt}`);
+                        });
+                        if (subSteps.length > 0) {
+                            blocks.push((sectionName ? `${sectionName}\n` : '') + subSteps.join('\n'));
+                        }
+                    } else {
+                        const text = cleanText(item.text || item.name || '');
+                        if (text) blocks.push(`${stepNumber++}. ${text}`);
+                    }
+                }
+            }
+
+            return blocks.join('\n').trim();
+        }
+
+        // Parse an array of raw JSON-LD script strings for Recipe metadata
+        function parseRecipeFromJsonLdBlocks(rawBlocks, baseUrl) {
+            if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) return null;
+            const parsedNodes = [];
+            const idMap = new Map();
+
+            for (const raw of rawBlocks) {
+                if (!raw || typeof raw !== 'string') continue;
+                const trimmed = raw.trim().replace(/^<!--/, '').replace(/-->$/, '').trim();
+                if (!trimmed) continue;
+                let parsed = null;
+                try {
+                    parsed = JSON.parse(trimmed);
+                } catch {
+                    try {
+                        parsed = JSON.parse(trimmed.replace(/[\u0000-\u0019]+/g, ' '));
+                    } catch {
+                        continue;
+                    }
+                }
+                if (parsed) {
+                    parsedNodes.push(parsed);
+                    indexJsonLdById(parsed, idMap);
+                }
+            }
+
+            let recipeNode = null;
+            for (const node of parsedNodes) {
+                recipeNode = findRecipeInJsonLd(node);
+                if (recipeNode) break;
+            }
+            if (!recipeNode) return null;
+
+            const name = cleanText(recipeNode.name || '');
+            const image = extractSchemaImage(recipeNode.image, baseUrl, idMap);
+            const rawIngredients = recipeNode.recipeIngredient || recipeNode.ingredients || [];
+            const ingredientsList = (Array.isArray(rawIngredients) ? rawIngredients : [rawIngredients])
+                .map(i => cleanText(typeof i === 'string' ? i : (i?.name || '')))
+                .filter(Boolean);
+            const instructions = extractSchemaInstructions(recipeNode.recipeInstructions);
+            const description = cleanText(recipeNode.description || '');
+
+            return {
+                name: isUselessTitle(name) ? '' : name,
+                image,
+                ingredients: ingredientsList,
+                recipe: instructions || description
+            };
+        }
+
+        // Parse HTML document for Recipe JSON-LD, Microdata, Open Graph, Twitter Card, and <title>
+        function parseHtmlMetadata(html, baseUrl) {
+            if (!html || typeof html !== 'string') return {};
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+
+            // 1. JSON-LD Recipe
+            const ldBlocks = Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))
+                .map(s => s.textContent || '');
+            const ldRecipe = parseRecipeFromJsonLdBlocks(ldBlocks, baseUrl) || {};
+
+            // 2. Microdata Recipe fallback
+            const microRecipe = {};
+            const recipeEl = doc.querySelector('[itemtype*="schema.org/Recipe" i]');
+            if (recipeEl) {
+                const nameEl = recipeEl.querySelector('[itemprop="name"]');
+                if (nameEl) {
+                    const n = cleanText(nameEl.getAttribute('content') || nameEl.textContent || '');
+                    if (!isUselessTitle(n)) microRecipe.name = n;
+                }
+                const imgEl = recipeEl.querySelector('[itemprop="image"]');
+                if (imgEl) {
+                    const src = imgEl.getAttribute('content') || imgEl.getAttribute('src') || imgEl.getAttribute('href') || '';
+                    microRecipe.image = resolveHttpUrl(src, baseUrl);
+                }
+                const ingEls = recipeEl.querySelectorAll('[itemprop="recipeIngredient"], [itemprop="ingredients"]');
+                if (ingEls.length > 0) {
+                    microRecipe.ingredients = Array.from(ingEls)
+                        .map(el => cleanText(el.getAttribute('content') || el.textContent || ''))
+                        .filter(Boolean);
+                }
+                const instrEls = recipeEl.querySelectorAll('[itemprop="recipeInstructions"]');
+                if (instrEls.length > 0) {
+                    microRecipe.recipe = Array.from(instrEls)
+                        .map(el => cleanText(el.textContent || ''))
+                        .filter(Boolean)
+                        .join('\n');
+                }
+            }
+
+            // 3. Open Graph / Twitter / Standard HTML meta tags
+            const getMeta = (selectors) => {
+                for (const sel of selectors) {
+                    const el = doc.querySelector(sel);
+                    const val = el && (el.getAttribute('content') || el.getAttribute('href'));
+                    if (val && val.trim()) return val.trim();
+                }
+                return '';
+            };
+
+            const ogTitleRaw = getMeta([
+                'meta[property="og:title"]',
+                'meta[name="twitter:title"]',
+                'meta[name="title"]'
+            ]) || (doc.querySelector('title')?.textContent || '');
+
+            const ogImageRaw = getMeta([
+                'meta[property="og:image:secure_url"]',
+                'meta[property="og:image"]',
+                'meta[name="twitter:image"]',
+                'meta[name="twitter:image:src"]',
+                'link[rel="image_src"]'
+            ]);
+
+            const ogDescRaw = getMeta([
+                'meta[property="og:description"]',
+                'meta[name="twitter:description"]',
+                'meta[name="description"]'
+            ]);
+
+            let metaName = '';
+            let metaRecipe = '';
+            const isSocialHost = /(?:instagram\.com|facebook\.com|fb\.watch|tiktok\.com)/i.test(baseUrl);
+            if (isSocialHost) {
+                const split = splitSocialCaption(ogTitleRaw, ogDescRaw);
+                metaName = split.name;
+                metaRecipe = split.caption;
+            } else {
+                metaName = cleanPageTitle(ogTitleRaw);
+                metaRecipe = cleanText(ogDescRaw);
+            }
+
+            const metaImage = resolveHttpUrl(ogImageRaw, baseUrl);
+
+            // Also grab Instagram embed caption/image if this is an /embed/captioned/ document
+            let embedCaption = '';
+            let embedImage = '';
+            if (/instagram\.com\/.*\/embed/i.test(baseUrl)) {
+                const capEl = doc.querySelector('.Caption');
+                if (capEl) {
+                    // Remove username/view-comments boilerplate if present
+                    const clone = capEl.cloneNode(true);
+                    clone.querySelectorAll('.CaptionUsername, .CaptionComments').forEach(n => n.remove());
+                    embedCaption = cleanText(clone.textContent || '');
+                }
+                const mediaImg = doc.querySelector('img.EmbeddedMediaImage');
+                if (mediaImg) {
+                    embedImage = resolveHttpUrl(mediaImg.getAttribute('src') || '', baseUrl);
+                }
+            }
+
+            const embedSplit = embedCaption ? splitSocialCaption(embedCaption, '') : { name: '', caption: '' };
+
+            return {
+                name: ldRecipe.name || microRecipe.name || metaName || embedSplit.name || '',
+                image: ldRecipe.image || microRecipe.image || metaImage || embedImage || '',
+                ingredients: (ldRecipe.ingredients && ldRecipe.ingredients.length > 0)
+                    ? ldRecipe.ingredients
+                    : (microRecipe.ingredients || []),
+                recipe: ldRecipe.recipe || microRecipe.recipe || embedCaption || metaRecipe || ''
+            };
+        }
+
+        // Merge two extracted metadata objects (keeping richer/first non-empty fields)
+        function mergeMetadata(primary, secondary) {
+            const a = primary || {};
+            const b = secondary || {};
+            return {
+                name: a.name || b.name || '',
+                image: a.image || b.image || '',
+                ingredients: (a.ingredients && a.ingredients.length > 0) ? a.ingredients : (b.ingredients || []),
+                recipe: a.recipe || b.recipe || ''
+            };
+        }
+
+        // Extract YouTube video ID from watch, shorts, embed, or youtu.be URLs
+        function getYouTubeId(url) {
+            const m = url.match(/(?:youtube\.com\/(?:watch\?.*v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+            return m ? m[1] : null;
+        }
+
+        // Fetch YouTube metadata via official CORS-enabled oEmbed + noembed fallback
+        async function fetchYouTubeMetadata(url, signal) {
+            const videoId = getYouTubeId(url);
+            const fallbackThumb = videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '';
+            let result = { name: '', image: fallbackThumb, ingredients: [], recipe: '' };
+
+            const endpoints = [
+                `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`,
+                `https://noembed.com/embed?url=${encodeURIComponent(url)}`
+            ];
+
+            for (const endpoint of endpoints) {
+                if (signal && signal.aborted) break;
+                try {
+                    const res = await fetchWithTimeout(endpoint, { headers: { Accept: 'application/json' } }, 6000, signal);
+                    if (!res.ok) continue;
+                    const data = await res.json();
+                    if (data && data.title && !data.error) {
+                        result.name = cleanText(data.title);
+                        if (data.thumbnail_url) {
+                            result.image = resolveHttpUrl(data.thumbnail_url, url) || result.image;
+                        }
+                        break;
+                    }
+                } catch {
+                    // try next endpoint
+                }
+            }
+            return result;
+        }
+
+        // Fetch TikTok metadata via official CORS-enabled oEmbed
+        async function fetchTikTokMetadata(url, signal) {
+            try {
+                const res = await fetchWithTimeout(
+                    `https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`,
+                    { headers: { Accept: 'application/json' } },
+                    6000,
+                    signal
+                );
+                if (!res.ok) return {};
+                const data = await res.json();
+                if (!data || data.error || data.status_msg) return {};
+                const split = splitSocialCaption(data.title || '', '');
+                return {
+                    name: split.name,
+                    image: resolveHttpUrl(data.thumbnail_url || '', url),
+                    ingredients: [],
+                    recipe: split.caption
+                };
+            } catch {
+                return {};
+            }
+        }
+
+        // Fetch raw HTML + metadata via Jina Reader (CORS-enabled, supports JSON-LD recipe extraction)
+        async function fetchViaJinaHtml(url, signal) {
+            try {
+                const res = await fetchWithTimeout(
+                    `https://r.jina.ai/${url}`,
+                    {
+                        headers: {
+                            Accept: 'application/json',
+                            'X-Return-Format': 'html'
+                        }
+                    },
+                    12000,
+                    signal
+                );
+                if (!res.ok) return {};
+                const payload = await res.json();
+                const data = payload && payload.data;
+                if (!data) return {};
+                if (data.httpStatus && data.httpStatus >= 400) return {};
+
+                const finalUrl = data.finalUrl || url;
+                const parsed = data.html ? parseHtmlMetadata(data.html, finalUrl) : {};
+
+                const fallbackName = cleanPageTitle(data.title || '');
+                const fallbackDesc = cleanText(data.description || '');
+                return mergeMetadata(parsed, {
+                    name: fallbackName,
+                    image: '',
+                    ingredients: [],
+                    recipe: fallbackDesc
+                });
+            } catch {
+                return {};
+            }
+        }
+
+        // Fetch metadata + JSON-LD via Microlink API (CORS-enabled fallback)
+        async function fetchViaMicrolink(url, signal) {
+            try {
+                const endpoint = `https://api.microlink.io/?url=${encodeURIComponent(url)}` +
+                    `&data.jsonld.selectorAll=${encodeURIComponent('script[type="application/ld+json"]')}`;
+                const res = await fetchWithTimeout(
+                    endpoint,
+                    { headers: { Accept: 'application/json' } },
+                    12000,
+                    signal
+                );
+                if (!res.ok) return {};
+                const payload = await res.json();
+                const data = payload && payload.data;
+                if (!data) return {};
+
+                const ldBlocks = Array.isArray(data.jsonld)
+                    ? data.jsonld
+                    : (typeof data.jsonld === 'string' ? [data.jsonld] : []);
+                const ldRecipe = parseRecipeFromJsonLdBlocks(ldBlocks, data.url || url) || {};
+
+                const isSocialHost = /(?:instagram\.com|facebook\.com|fb\.watch|tiktok\.com)/i.test(url);
+                let metaName = '';
+                let metaRecipe = '';
+                if (isSocialHost) {
+                    const split = splitSocialCaption(data.title || '', data.description || '');
+                    metaName = split.name;
+                    metaRecipe = split.caption;
+                } else {
+                    metaName = cleanPageTitle(data.title || '');
+                    metaRecipe = cleanText(data.description || '');
+                }
+
+                const imageUrl = resolveHttpUrl(
+                    (data.image && data.image.url) || (typeof data.image === 'string' ? data.image : ''),
+                    data.url || url
+                );
+
+                return mergeMetadata(ldRecipe, {
+                    name: metaName,
+                    image: imageUrl,
+                    ingredients: [],
+                    recipe: metaRecipe
+                });
+            } catch {
+                return {};
+            }
+        }
+
+        // Fetch oEmbed metadata via Noembed (generic CORS-enabled fallback)
+        async function fetchViaNoembed(url, signal) {
+            try {
+                const res = await fetchWithTimeout(
+                    `https://noembed.com/embed?url=${encodeURIComponent(url)}`,
+                    { headers: { Accept: 'application/json' } },
+                    6000,
+                    signal
+                );
+                if (!res.ok) return {};
+                const data = await res.json();
+                if (!data || data.error) return {};
+                return {
+                    name: cleanText(data.title || ''),
+                    image: resolveHttpUrl(data.thumbnail_url || '', url),
+                    ingredients: [],
+                    recipe: ''
+                };
+            } catch {
+                return {};
+            }
+        }
+
+        // Multi-strategy client-side URL metadata & recipe extractor
+        async function fetchUrlMetadata(url, signal) {
+            // Fast path: YouTube
+            if (getYouTubeId(url)) {
+                return await fetchYouTubeMetadata(url, signal);
+            }
+
+            let result = { name: '', image: '', ingredients: [], recipe: '' };
+
+            // Fast path: TikTok oEmbed
+            if (/tiktok\.com\//i.test(url)) {
+                result = mergeMetadata(result, await fetchTikTokMetadata(url, signal));
+                if (result.name && result.image) return result;
+            }
+
+            if (signal && signal.aborted) return result;
+
+            // Primary general extractor: Jina Reader HTML + Schema.org JSON-LD / Open Graph
+            result = mergeMetadata(result, await fetchViaJinaHtml(url, signal));
+            if (signal && signal.aborted) return result;
+
+            // Instagram fallback: try the public /embed/captioned/ page if main URL was login-walled
+            const igMatch = url.match(/instagram\.com\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+            if (igMatch && (!result.name || !result.image)) {
+                const embedUrl = `https://www.instagram.com/${igMatch[1].toLowerCase() === 'reels' ? 'reel' : igMatch[1].toLowerCase()}/${igMatch[2]}/embed/captioned/`;
+                result = mergeMetadata(result, await fetchViaJinaHtml(embedUrl, signal));
+                if (signal && signal.aborted) return result;
+            }
+
+            // Fallback 1: Microlink (handles JS-rendered / Cloudflare-protected sites + JSON-LD)
+            if (!result.name || !result.image) {
+                result = mergeMetadata(result, await fetchViaMicrolink(url, signal));
+                if (signal && signal.aborted) return result;
+            }
+
+            // Fallback 2: Noembed (Vimeo, Reddit, Flickr, etc.)
+            if (!result.name || !result.image) {
+                result = mergeMetadata(result, await fetchViaNoembed(url, signal));
+            }
+
+            return result;
+        }
+
+        // Format an ingredients array nicely for the textarea (newlines if any item contains a comma)
+        function formatIngredientsForTextarea(ingredients) {
+            if (!Array.isArray(ingredients) || ingredients.length === 0) return '';
+            const hasComma = ingredients.some(i => i.includes(','));
+            return hasComma ? ingredients.join('\n') : ingredients.join(', ');
+        }
+
+        // Run URL extraction and populate modal form fields without clobbering manual user edits
+        async function extractFromUrl(url, { manual = false } = {}) {
+            abortPendingExtraction();
+            const requestId = ++extractRequestId;
+            extractAbortController = new AbortController();
+            const signal = extractAbortController.signal;
+
+            const btn = document.getElementById('extractUrlBtn');
+            btn.disabled = true;
+            btn.textContent = 'Fetching...';
+            setExtractStatus('loading', 'Extracting details from URL...');
+
+            try {
+                const data = await fetchUrlMetadata(url, signal);
+                if (requestId !== extractRequestId || signal.aborted) return;
+
+                lastExtractedUrl = url;
+
+                const urlInput = document.getElementById('foodRecipeLink');
+                if (urlInput.value.trim() && normalizeUrl(urlInput.value) === url) {
+                    urlInput.value = url;
+                }
+
+                const extractedSummary = [];
+                let anyDataFound = Boolean(
+                    data.name || data.image || (data.ingredients && data.ingredients.length > 0) || data.recipe
+                );
+
+                const canFill = (fieldId) => {
+                    const el = document.getElementById(fieldId);
+                    if (!el) return false;
+                    return !el.value.trim() || !userEditedFields.has(fieldId);
+                };
+
+                if (data.name && canFill('foodName')) {
+                    document.getElementById('foodName').value = data.name;
+                    extractedSummary.push('name');
+                }
+
+                if (data.image && canFill('formFoodImage')) {
+                    document.getElementById('formFoodImage').value = data.image;
+                    updateImagePreview(data.image);
+                    extractedSummary.push('image');
+                }
+
+                if (data.ingredients && data.ingredients.length > 0 && canFill('foodIngredients')) {
+                    document.getElementById('foodIngredients').value = formatIngredientsForTextarea(data.ingredients);
+                    extractedSummary.push(`${data.ingredients.length} ingredients`);
+                }
+
+                if (data.recipe && canFill('foodRecipe')) {
+                    document.getElementById('foodRecipe').value = data.recipe;
+                    extractedSummary.push('recipe');
+                }
+
+                if (extractedSummary.length > 0) {
+                    setExtractStatus('success', `✓ Auto-filled ${extractedSummary.join(', ')}`);
+                } else if (anyDataFound && manual) {
+                    setExtractStatus('info', 'Fields already filled — clear a field to replace it with Auto-fill.');
+                } else {
+                    setExtractStatus('info', "Couldn't auto-extract info from this URL — you can fill in details manually.");
+                }
+            } catch (err) {
+                if (requestId !== extractRequestId || signal.aborted) return;
+                console.error('URL extraction error:', err);
+                setExtractStatus('error', "Couldn't fetch details from this URL — you can fill them in manually.");
+            } finally {
+                if (requestId === extractRequestId) {
+                    btn.disabled = false;
+                    btn.textContent = 'Auto-fill';
+                    extractAbortController = null;
+                }
+            }
         }
 
         // Edit the currently displayed food
@@ -702,6 +1707,12 @@
 
         // Open add modal
         function openAddModal() {
+            abortPendingExtraction();
+            userEditedFields.clear();
+            lastExtractedUrl = '';
+            setExtractStatus('', '');
+            updateImagePreview('');
+
             document.getElementById('modalTitle').textContent = 'Add New Food';
             document.getElementById('editIndex').value = '-1';
             document.getElementById('foodForm').reset();
@@ -714,13 +1725,25 @@
             const food = foodDatabase[foodName];
             if (!food) return;
 
+            abortPendingExtraction();
+            userEditedFields.clear();
+            setExtractStatus('', '');
+
             document.getElementById('modalTitle').textContent = 'Edit Food';
             document.getElementById('editIndex').value = foodName;
             document.getElementById('foodName').value = foodName;
             document.getElementById('formFoodImage').value = food.image || '';
-            document.getElementById('foodIngredients').value = (food.ingredients || []).join(', ');
+            document.getElementById('foodIngredients').value = formatIngredientsForTextarea(food.ingredients || []);
             document.getElementById('foodRecipe').value = food.recipe || '';
             document.getElementById('foodRecipeLink').value = food.recipeLink || '';
+
+            if (foodName) userEditedFields.add('foodName');
+            if (food.image) userEditedFields.add('formFoodImage');
+            if (food.ingredients && food.ingredients.length > 0) userEditedFields.add('foodIngredients');
+            if (food.recipe) userEditedFields.add('foodRecipe');
+
+            lastExtractedUrl = normalizeUrl(food.recipeLink || '') || '';
+            updateImagePreview(food.image || '');
 
             document.getElementById('foodModal').classList.add('visible');
             document.body.style.overflow = 'hidden';
@@ -728,6 +1751,7 @@
 
         // Close modal
         function closeModal() {
+            abortPendingExtraction();
             document.getElementById('foodModal').classList.remove('visible');
             document.body.style.overflow = 'auto';
         }
@@ -746,23 +1770,31 @@
             }
         });
 
+        // Parse ingredients from either newline-separated or comma-separated text
+        function parseIngredientsInput(raw) {
+            if (!raw || !raw.trim()) return [];
+            const parts = raw.includes('\n') ? raw.split(/\r?\n/) : raw.split(',');
+            return parts
+                .map(i => i.replace(/^[\s•*\-–—]+/, '').trim())
+                .filter(Boolean);
+        }
+
         // Save food (add or edit)
         function saveFood(event) {
             event.preventDefault();
 
             const editIndex = document.getElementById('editIndex').value;
             const name = document.getElementById('foodName').value.trim();
-            const image = document.getElementById('formFoodImage').value.trim();
+            const imageRaw = document.getElementById('formFoodImage').value.trim();
+            const image = normalizeUrl(imageRaw) || imageRaw;
             const ingredientsRaw = document.getElementById('foodIngredients').value.trim();
             const recipe = document.getElementById('foodRecipe').value.trim();
-            const recipeLink = document.getElementById('foodRecipeLink').value.trim();
+            const recipeLinkRaw = document.getElementById('foodRecipeLink').value.trim();
+            const recipeLink = normalizeUrl(recipeLinkRaw) || recipeLinkRaw;
 
             if (!name) return;
 
-            // Parse ingredients
-            const ingredients = ingredientsRaw
-                ? ingredientsRaw.split(',').map(i => i.trim()).filter(i => i)
-                : [];
+            const ingredients = parseIngredientsInput(ingredientsRaw);
 
             // If editing and name changed, delete old entry
             if (editIndex !== '-1' && editIndex !== name) {
@@ -794,7 +1826,7 @@
             }
         }
 
-        // Render the food list
+        // Render the food list safely (handles names with quotes or special characters)
         function renderFoodList() {
             const list = document.getElementById('foodList');
             const searchInput = document.getElementById('searchInput');
@@ -812,25 +1844,48 @@
                 );
             }
 
+            list.textContent = '';
+
             if (foodNames.length === 0) {
-                list.innerHTML = searchTerm
-                    ? '<div class="empty-state">No foods match your search</div>'
-                    : '<div class="empty-state">No foods added yet</div>';
+                const empty = document.createElement('div');
+                empty.className = 'empty-state';
+                empty.textContent = searchTerm ? 'No foods match your search' : 'No foods added yet';
+                list.appendChild(empty);
                 return;
             }
 
-            list.innerHTML = foodNames.map(name => `
-                <li>
-                    <span class="food-name" onclick="displayFood('${name.replace(/'/g, "\\'")}')">${name}</span>
-                    <div class="food-actions">
-                        <button class="btn-edit" onclick="openEditModal('${name.replace(/'/g, "\\'")}')">Edit</button>
-                        <button class="btn-danger" onclick="removeFood('${name.replace(/'/g, "\\'")}')">Remove</button>
-                    </div>
-                </li>
-            `).join('');
+            const frag = document.createDocumentFragment();
+            for (const name of foodNames) {
+                const li = document.createElement('li');
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'food-name';
+                nameSpan.textContent = name;
+                nameSpan.addEventListener('click', () => displayFood(name));
+
+                const actions = document.createElement('div');
+                actions.className = 'food-actions';
+
+                const editBtn = document.createElement('button');
+                editBtn.className = 'btn-edit';
+                editBtn.textContent = 'Edit';
+                editBtn.addEventListener('click', () => openEditModal(name));
+
+                const removeBtn = document.createElement('button');
+                removeBtn.className = 'btn-danger';
+                removeBtn.textContent = 'Remove';
+                removeBtn.addEventListener('click', () => removeFood(name));
+
+                actions.appendChild(editBtn);
+                actions.appendChild(removeBtn);
+                li.appendChild(nameSpan);
+                li.appendChild(actions);
+                frag.appendChild(li);
+            }
+            list.appendChild(frag);
         }
 
-        // Return an embeddable player URL for IG/FB/YouTube links, or null
+        // Return an embeddable player URL for IG/FB/YouTube/TikTok links, or null
         function getEmbedUrl(link) {
             let m = link.match(/instagram\.com\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/);
             if (m) return `https://www.instagram.com/${m[1] === 'reels' ? 'reel' : m[1]}/${m[2]}/embed/captioned/`;
@@ -839,8 +1894,11 @@
                 return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(link)}&show_text=true`;
             }
 
-            m = link.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+            m = link.match(/(?:youtube\.com\/(?:watch\?.*v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
             if (m) return `https://www.youtube.com/embed/${m[1]}`;
+
+            m = link.match(/tiktok\.com\/@[^/]+\/video\/(\d+)/);
+            if (m) return `https://www.tiktok.com/embed/v2/${m[1]}`;
 
             return null;
         }
@@ -869,9 +1927,16 @@
             // Show edit button
             document.getElementById('editCurrentBtn').style.display = 'inline-block';
 
-            // Make the food name a link if there's a recipe link
-            if (foodData.recipeLink) {
-                resultFood.innerHTML = `<a href="${foodData.recipeLink}" target="_blank">${foodName}</a>`;
+            // Make the food name a link if there's a valid http(s) recipe link
+            resultFood.textContent = '';
+            const safeLink = normalizeUrl(foodData.recipeLink || '');
+            if (safeLink) {
+                const a = document.createElement('a');
+                a.href = safeLink;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.textContent = foodName;
+                resultFood.appendChild(a);
             } else {
                 resultFood.textContent = foodName;
             }
@@ -881,7 +1946,7 @@
 
             // Show the playable reel embed when the link supports it, else the image
             const reelEmbed = document.getElementById('reelEmbed');
-            const embedUrl = foodData.recipeLink ? getEmbedUrl(foodData.recipeLink) : null;
+            const embedUrl = safeLink ? getEmbedUrl(safeLink) : null;
             if (embedUrl) {
                 reelEmbed.src = embedUrl;
                 reelEmbed.style.display = 'block';
@@ -890,8 +1955,9 @@
                 reelEmbed.src = '';
                 reelEmbed.style.display = 'none';
                 foodImage.style.display = 'block';
-                if (foodData.image) {
-                    foodImage.src = foodData.image;
+                const safeImage = normalizeUrl(foodData.image || '');
+                if (safeImage) {
+                    foodImage.src = safeImage;
                 } else {
                     // Use a placeholder for foods without images
                     foodImage.src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600';
@@ -904,12 +1970,17 @@
                 };
             }
 
+            ingredientList.textContent = '';
             if (foodData.ingredients && foodData.ingredients.length > 0) {
-                ingredientList.innerHTML = foodData.ingredients
-                    .map(ing => `<li>${ing}</li>`)
-                    .join('');
+                for (const ing of foodData.ingredients) {
+                    const li = document.createElement('li');
+                    li.textContent = ing;
+                    ingredientList.appendChild(li);
+                }
             } else {
-                ingredientList.innerHTML = '<li>No ingredients listed</li>';
+                const li = document.createElement('li');
+                li.textContent = 'No ingredients listed';
+                ingredientList.appendChild(li);
             }
 
             if (foodData.recipe) {
